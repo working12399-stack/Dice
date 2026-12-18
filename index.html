@@ -45,6 +45,7 @@
     }
     input, select { background: var(--panel-2); color: var(--text); }
     button { background: var(--accent); color: #fff; font-weight: 600; cursor: pointer; border: none; }
+    button:disabled { opacity: 0.6; cursor: not-allowed; }
     button.secondary { background: var(--panel-2); border: 1px solid var(--border); }
     button.green { background: var(--accent-2); color: #052e16; }
     .row { display: flex; gap: 10px; flex-wrap: wrap; }
@@ -71,7 +72,7 @@
     <header>
       <div>
         <h1>NovaPlay Live</h1>
-        <div class="muted">Dice &amp; Spin Arena — Backend-Connected Integration</div>
+        <div class="muted">Dice &amp; Spin Arena — Connected to <code>backend-0e2z.onrender.com</code></div>
       </div>
       <div class="wallet">
         <div class="pill">Balance: ₹<strong id="balance">0.00</strong></div>
@@ -88,7 +89,7 @@
           <input id="payinAmount" type="number" min="10" step="1" value="100" />
         </label>
         <button class="green" id="payinBtn" type="button">Create Pay-In Order</button>
-        <div class="muted">Calls <code>POST /api/payin/create</code> on your backend and opens checkout if returned.</div>
+        <div class="muted">Calls <code>POST /api/payin/create</code> on Render and opens checkout if returned.</div>
       </div>
 
       <div class="card">
@@ -132,7 +133,7 @@
 
     <section class="card">
       <h3>Activity &amp; Ledger</h3>
-      <div class="log" id="consoleLog">Ready. Configure BACKEND_URL in the script below.</div>
+      <div class="log" id="consoleLog">Ready. Backend target: https://backend-0e2z.onrender.com</div>
       <table>
         <thead>
           <tr><th>Time</th><th>Type</th><th>Details</th><th>Status</th></tr>
@@ -143,10 +144,7 @@
   </div>
 
   <script>
-    // =========================================================================
-    // 1. BACKEND CONFIG (Point to your Render service URL — NO API secrets here)
-    // =========================================================================
-    const BACKEND_URL = "https://your-service.onrender.com";
+    const BACKEND_URL = "https://backend-0e2z.onrender.com";
 
     const state = {
       balance: 1000,
@@ -182,14 +180,24 @@
         .join("");
     }
 
-    // =========================================================================
-    // 2. BACKEND INTEGRATION HOOKS (Replace direct NovaPay browser calls)
-    // =========================================================================
+    async function apiFetch(path, options = {}) {
+      const res = await fetch(`${BACKEND_URL}${path}`, {
+        ...options,
+        headers: {
+          "Content-Type": "application/json",
+          ...(options.headers || {}),
+        },
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data.error || `HTTP ${res.status}`);
+      }
+      return data;
+    }
+
     async function syncWallet() {
       try {
-        const res = await fetch(`${BACKEND_URL}/api/wallet`);
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const data = await res.json();
+        const data = await apiFetch("/api/wallet");
         state.balance = Number(data.balance ?? state.balance);
         state.held = Number(data.held ?? state.held);
         renderWallet();
@@ -201,34 +209,38 @@
     }
 
     async function gatewayCreatePayin(amount) {
-      const res = await fetch(`${BACKEND_URL}/api/payin/create`, {
+      return apiFetch("/api/payin/create", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ amount }),
       });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.error || `Pay-in failed (${res.status})`);
-      return data;
     }
 
     async function gatewayCreatePayout(amount, destination) {
-      const res = await fetch(`${BACKEND_URL}/api/payout/create`, {
+      return apiFetch("/api/payout/create", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ amount, destination }),
       });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.error || `Payout failed (${res.status})`);
-      return data;
     }
 
-    // =========================================================================
-    // 3. UI ACTIONS
-    // =========================================================================
+    async function settleGameRound(game, bet, pick) {
+      try {
+        return await apiFetch("/api/game/settle", {
+          method: "POST",
+          body: JSON.stringify({ game, bet, pick }),
+        });
+      } catch {
+        return null;
+      }
+    }
+
     $("syncBtn").addEventListener("click", syncWallet);
 
     $("payinBtn").addEventListener("click", async () => {
       const amount = Number($("payinAmount").value);
+      if (!Number.isFinite(amount) || amount <= 0) {
+        return logMsg("Pay-in rejected", { error: "Enter a valid amount" });
+      }
+      $("payinBtn").disabled = true;
       try {
         const data = await gatewayCreatePayin(amount);
         logMsg("Pay-in created", data);
@@ -239,12 +251,18 @@
       } catch (err) {
         logMsg("Pay-in error", { error: err.message });
         addLedger("PAYIN", `₹${amount}`, "FAILED");
+      } finally {
+        $("payinBtn").disabled = false;
       }
     });
 
     $("payoutBtn").addEventListener("click", async () => {
       const amount = Number($("payoutAmount").value);
       const destination = $("payoutDest").value.trim();
+      if (!Number.isFinite(amount) || amount <= 0 || !destination) {
+        return logMsg("Payout rejected", { error: "Enter valid amount and destination" });
+      }
+      $("payoutBtn").disabled = true;
       try {
         const data = await gatewayCreatePayout(amount, destination);
         if (typeof data.balance === "number") state.balance = data.balance;
@@ -255,19 +273,33 @@
       } catch (err) {
         logMsg("Payout error", { error: err.message });
         addLedger("PAYOUT", `₹${amount} → ${destination}`, "FAILED");
+      } finally {
+        $("payoutBtn").disabled = false;
       }
     });
 
-    $("rollBtn").addEventListener("click", () => {
+    $("rollBtn").addEventListener("click", async () => {
       const bet = Number($("diceBet").value);
       const pick = $("dicePick").value;
       if (!bet || bet <= 0 || bet > state.balance) {
         return logMsg("Dice rejected", { reason: "Invalid or insufficient balance" });
       }
+
+      const serverResult = await settleGameRound("dice", bet, pick);
+      if (serverResult) {
+        const faces = ["⚀", "⚁", "⚂", "⚃", "⚄", "⚅"];
+        $("diceDisplay").textContent = faces[serverResult.roll - 1] || "🎲";
+        state.balance = serverResult.balance;
+        state.held = serverResult.held;
+        renderWallet();
+        logMsg("Dice settled (backend)", serverResult);
+        addLedger("DICE", `Roll ${serverResult.roll} (${pick}) on ₹${bet}`, serverResult.won ? "WON" : "LOST");
+        return;
+      }
+
       const roll = Math.floor(Math.random() * 6) + 1;
       const faces = ["⚀", "⚁", "⚂", "⚃", "⚄", "⚅"];
       $("diceDisplay").textContent = faces[roll - 1];
-
       const won = (pick === "high" && roll >= 4) || (pick === "low" && roll <= 3);
       state.balance = won
         ? state.balance + Number((bet * 0.9).toFixed(2))
@@ -276,11 +308,23 @@
       addLedger("DICE", `Roll ${roll} (${pick}) on ₹${bet}`, won ? "WON" : "LOST");
     });
 
-    $("spinBtn").addEventListener("click", () => {
+    $("spinBtn").addEventListener("click", async () => {
       const bet = Number($("spinBet").value);
       if (!bet || bet <= 0 || bet > state.balance) {
         return logMsg("Spin rejected", { reason: "Invalid or insufficient balance" });
       }
+
+      const serverResult = await settleGameRound("spin", bet);
+      if (serverResult) {
+        $("wheelDisplay").textContent = `Landed on ${serverResult.label}`;
+        state.balance = serverResult.balance;
+        state.held = serverResult.held;
+        renderWallet();
+        logMsg("Spin settled (backend)", serverResult);
+        addLedger("SPIN", `${serverResult.label} on ₹${bet}`, serverResult.mult >= 1 ? "WON" : "LOST");
+        return;
+      }
+
       const segments = [
         { label: "0x", mult: 0 },
         { label: "0.5x", mult: 0.5 },
