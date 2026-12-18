@@ -1,0 +1,302 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>NovaPlay Live — Dice & Spin Arena</title>
+  <style>
+    :root {
+      --bg: #0b1020;
+      --panel: #131b33;
+      --panel-2: #1a2444;
+      --text: #eef2ff;
+      --muted: #9aa7cc;
+      --accent: #4f7cff;
+      --accent-2: #10b981;
+      --warn: #f59e0b;
+      --danger: #ef4444;
+      --border: rgba(255, 255, 255, 0.1);
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      padding: 20px;
+    }
+    .wrap { max-width: 1040px; margin: 0 auto; display: grid; gap: 16px; }
+    header {
+      display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between;
+      background: var(--panel); padding: 16px 20px; border-radius: 14px; border: 1px solid var(--border);
+    }
+    .wallet { display: flex; gap: 16px; align-items: center; flex-wrap: wrap; }
+    .pill { background: var(--panel-2); padding: 8px 14px; border-radius: 10px; font-size: 14px; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; }
+    .card {
+      background: var(--panel); border: 1px solid var(--border); border-radius: 14px; padding: 18px;
+      display: grid; gap: 12px; align-content: start;
+    }
+    h1, h2, h3 { margin: 0; }
+    .muted { color: var(--muted); font-size: 13px; }
+    label { display: grid; gap: 6px; font-size: 13px; color: var(--muted); }
+    input, select, button {
+      font: inherit; border-radius: 10px; border: 1px solid var(--border); padding: 10px 12px;
+    }
+    input, select { background: var(--panel-2); color: var(--text); }
+    button { background: var(--accent); color: #fff; font-weight: 600; cursor: pointer; border: none; }
+    button.secondary { background: var(--panel-2); border: 1px solid var(--border); }
+    button.green { background: var(--accent-2); color: #052e16; }
+    .row { display: flex; gap: 10px; flex-wrap: wrap; }
+    .row > * { flex: 1; min-width: 120px; }
+    .dice-box {
+      font-size: 48px; text-align: center; padding: 18px; border-radius: 12px;
+      background: var(--panel-2); letter-spacing: 8px;
+    }
+    .wheel-box {
+      text-align: center; padding: 22px; border-radius: 12px; background: var(--panel-2);
+      font-size: 20px; font-weight: 700;
+    }
+    .log {
+      background: #070b17; border: 1px solid var(--border); border-radius: 10px; padding: 12px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px;
+      max-height: 220px; overflow: auto; white-space: pre-wrap;
+    }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th, td { text-align: left; padding: 8px; border-bottom: 1px solid var(--border); }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div>
+        <h1>NovaPlay Live</h1>
+        <div class="muted">Dice &amp; Spin Arena — Backend-Connected Integration</div>
+      </div>
+      <div class="wallet">
+        <div class="pill">Balance: ₹<strong id="balance">0.00</strong></div>
+        <div class="pill">Held: ₹<strong id="held">0.00</strong></div>
+        <button class="secondary" id="syncBtn" type="button">Sync Wallet</button>
+      </div>
+    </header>
+
+    <section class="grid">
+      <div class="card">
+        <h3>Pay-In (Deposit)</h3>
+        <label>
+          Amount (INR)
+          <input id="payinAmount" type="number" min="10" step="1" value="100" />
+        </label>
+        <button class="green" id="payinBtn" type="button">Create Pay-In Order</button>
+        <div class="muted">Calls <code>POST /api/payin/create</code> on your backend and opens checkout if returned.</div>
+      </div>
+
+      <div class="card">
+        <h3>Payout (Withdraw)</h3>
+        <label>
+          Amount (INR)
+          <input id="payoutAmount" type="number" min="10" step="1" value="50" />
+        </label>
+        <label>
+          UPI ID or Bank Destination
+          <input id="payoutDest" type="text" value="player@upi" />
+        </label>
+        <button id="payoutBtn" type="button">Request Payout</button>
+        <div class="muted">Calls <code>POST /api/payout/create</code>; funds move to Held until webhook settles.</div>
+      </div>
+    </section>
+
+    <section class="grid">
+      <div class="card">
+        <h3>Dice Roll (Pick High ≥ 4 or Low ≤ 3)</h3>
+        <div class="dice-box" id="diceDisplay">🎲</div>
+        <div class="row">
+          <input id="diceBet" type="number" min="1" step="1" value="20" />
+          <select id="dicePick">
+            <option value="high">High (4, 5, 6) — 1.9x</option>
+            <option value="low">Low (1, 2, 3) — 1.9x</option>
+          </select>
+        </div>
+        <button id="rollBtn" type="button">Roll Dice</button>
+      </div>
+
+      <div class="card">
+        <h3>Spin Wheel</h3>
+        <div class="wheel-box" id="wheelDisplay">Ready to Spin</div>
+        <div class="row">
+          <input id="spinBet" type="number" min="1" step="1" value="20" />
+          <button id="spinBtn" type="button">Spin Wheel</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="card">
+      <h3>Activity &amp; Ledger</h3>
+      <div class="log" id="consoleLog">Ready. Configure BACKEND_URL in the script below.</div>
+      <table>
+        <thead>
+          <tr><th>Time</th><th>Type</th><th>Details</th><th>Status</th></tr>
+        </thead>
+        <tbody id="ledgerBody"></tbody>
+      </table>
+    </section>
+  </div>
+
+  <script>
+    // =========================================================================
+    // 1. BACKEND CONFIG (Point to your Render service URL — NO API secrets here)
+    // =========================================================================
+    const BACKEND_URL = "https://your-service.onrender.com";
+
+    const state = {
+      balance: 1000,
+      held: 0,
+      ledger: JSON.parse(localStorage.getItem("novaplay_ledger") || "[]"),
+    };
+
+    const $ = (id) => document.getElementById(id);
+
+    function logMsg(label, data) {
+      const line = `[${new Date().toLocaleTimeString()}] ${label}: ${JSON.stringify(data)}`;
+      $("consoleLog").textContent = line + "\n" + $("consoleLog").textContent;
+    }
+
+    function addLedger(type, details, status) {
+      state.ledger.unshift({ time: new Date().toLocaleTimeString(), type, details, status });
+      state.ledger = state.ledger.slice(0, 25);
+      localStorage.setItem("novaplay_ledger", JSON.stringify(state.ledger));
+      renderLedger();
+    }
+
+    function renderWallet() {
+      $("balance").textContent = Number(state.balance).toFixed(2);
+      $("held").textContent = Number(state.held).toFixed(2);
+    }
+
+    function renderLedger() {
+      $("ledgerBody").innerHTML = state.ledger
+        .map(
+          (r) =>
+            `<tr><td>${r.time}</td><td>${r.type}</td><td>${r.details}</td><td>${r.status}</td></tr>`
+        )
+        .join("");
+    }
+
+    // =========================================================================
+    // 2. BACKEND INTEGRATION HOOKS (Replace direct NovaPay browser calls)
+    // =========================================================================
+    async function syncWallet() {
+      try {
+        const res = await fetch(`${BACKEND_URL}/api/wallet`);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        state.balance = Number(data.balance ?? state.balance);
+        state.held = Number(data.held ?? state.held);
+        renderWallet();
+        logMsg("Wallet synced", data);
+      } catch (err) {
+        logMsg("Wallet sync fallback (local)", { error: err.message });
+        renderWallet();
+      }
+    }
+
+    async function gatewayCreatePayin(amount) {
+      const res = await fetch(`${BACKEND_URL}/api/payin/create`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ amount }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || `Pay-in failed (${res.status})`);
+      return data;
+    }
+
+    async function gatewayCreatePayout(amount, destination) {
+      const res = await fetch(`${BACKEND_URL}/api/payout/create`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ amount, destination }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || `Payout failed (${res.status})`);
+      return data;
+    }
+
+    // =========================================================================
+    // 3. UI ACTIONS
+    // =========================================================================
+    $("syncBtn").addEventListener("click", syncWallet);
+
+    $("payinBtn").addEventListener("click", async () => {
+      const amount = Number($("payinAmount").value);
+      try {
+        const data = await gatewayCreatePayin(amount);
+        logMsg("Pay-in created", data);
+        addLedger("PAYIN", `₹${amount} (${data.order_id || "order"})`, data.status || "PENDING");
+        if (data.checkout_url) {
+          window.open(data.checkout_url, "_blank", "noopener,noreferrer");
+        }
+      } catch (err) {
+        logMsg("Pay-in error", { error: err.message });
+        addLedger("PAYIN", `₹${amount}`, "FAILED");
+      }
+    });
+
+    $("payoutBtn").addEventListener("click", async () => {
+      const amount = Number($("payoutAmount").value);
+      const destination = $("payoutDest").value.trim();
+      try {
+        const data = await gatewayCreatePayout(amount, destination);
+        if (typeof data.balance === "number") state.balance = data.balance;
+        if (typeof data.held === "number") state.held = data.held;
+        renderWallet();
+        logMsg("Payout created", data);
+        addLedger("PAYOUT", `₹${amount} → ${destination}`, data.status || "PROCESSING");
+      } catch (err) {
+        logMsg("Payout error", { error: err.message });
+        addLedger("PAYOUT", `₹${amount} → ${destination}`, "FAILED");
+      }
+    });
+
+    $("rollBtn").addEventListener("click", () => {
+      const bet = Number($("diceBet").value);
+      const pick = $("dicePick").value;
+      if (!bet || bet <= 0 || bet > state.balance) {
+        return logMsg("Dice rejected", { reason: "Invalid or insufficient balance" });
+      }
+      const roll = Math.floor(Math.random() * 6) + 1;
+      const faces = ["⚀", "⚁", "⚂", "⚃", "⚄", "⚅"];
+      $("diceDisplay").textContent = faces[roll - 1];
+
+      const won = (pick === "high" && roll >= 4) || (pick === "low" && roll <= 3);
+      state.balance = won
+        ? state.balance + Number((bet * 0.9).toFixed(2))
+        : state.balance - bet;
+      renderWallet();
+      addLedger("DICE", `Roll ${roll} (${pick}) on ₹${bet}`, won ? "WON" : "LOST");
+    });
+
+    $("spinBtn").addEventListener("click", () => {
+      const bet = Number($("spinBet").value);
+      if (!bet || bet <= 0 || bet > state.balance) {
+        return logMsg("Spin rejected", { reason: "Invalid or insufficient balance" });
+      }
+      const segments = [
+        { label: "0x", mult: 0 },
+        { label: "0.5x", mult: 0.5 },
+        { label: "1.2x", mult: 1.2 },
+        { label: "2x", mult: 2 },
+        { label: "3x", mult: 3 },
+      ];
+      const hit = segments[Math.floor(Math.random() * segments.length)];
+      $("wheelDisplay").textContent = `Landed on ${hit.label}`;
+      state.balance = state.balance - bet + Number((bet * hit.mult).toFixed(2));
+      renderWallet();
+      addLedger("SPIN", `${hit.label} on ₹${bet}`, hit.mult >= 1 ? "WON" : "LOST");
+    });
+
+    renderLedger();
+    syncWallet();
+  </script>
+</body>
+</html>
