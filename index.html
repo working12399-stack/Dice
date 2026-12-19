@@ -99,8 +99,16 @@
           <input id="payoutAmount" type="number" min="10" step="1" value="50" />
         </label>
         <label>
-          UPI ID or Bank Destination
-          <input id="payoutDest" type="text" value="player@upi" />
+          Account Holder Name
+          <input id="payoutName" type="text" placeholder="e.g. Rahul Kumar" value="Player" />
+        </label>
+        <label>
+          Bank Account Number
+          <input id="payoutAccountNumber" type="text" placeholder="9–18 digits" inputmode="numeric" />
+        </label>
+        <label>
+          IFSC Code
+          <input id="payoutIfsc" type="text" placeholder="e.g. SBIN0001234" maxlength="11" />
         </label>
         <button id="payoutBtn" type="button">Request Payout</button>
         <div class="muted">Calls <code>POST /api/payout/create</code>; funds move to Held until webhook settles.</div>
@@ -215,10 +223,15 @@
       });
     }
 
-    async function gatewayCreatePayout(amount, destination) {
+    async function gatewayCreatePayout(amount, account_name, account_number, account_code) {
       return apiFetch("/api/payout/create", {
         method: "POST",
-        body: JSON.stringify({ amount, destination }),
+        body: JSON.stringify({
+          amount,
+          account_name,
+          account_number,
+          account_code,
+        }),
       });
     }
 
@@ -258,21 +271,31 @@
 
     $("payoutBtn").addEventListener("click", async () => {
       const amount = Number($("payoutAmount").value);
-      const destination = $("payoutDest").value.trim();
-      if (!Number.isFinite(amount) || amount <= 0 || !destination) {
-        return logMsg("Payout rejected", { error: "Enter valid amount and destination" });
+      const account_name = $("payoutName").value.trim() || "Player";
+      const account_number = $("payoutAccountNumber").value.replace(/\D/g, "");
+      const account_code = $("payoutIfsc").value.trim().toUpperCase();
+
+      if (!Number.isFinite(amount) || amount <= 0) {
+        return logMsg("Payout rejected", { error: "Enter a valid amount" });
       }
+      if (account_number.length < 9 || account_number.length > 18) {
+        return logMsg("Payout rejected", { error: "Enter a valid 9–18 digit account_number" });
+      }
+      if (!/^[A-Z]{4}0[A-Z0-9]{6}$/.test(account_code)) {
+        return logMsg("Payout rejected", { error: "Enter a valid 11-char IFSC (e.g. SBIN0001234)" });
+      }
+
       $("payoutBtn").disabled = true;
       try {
-        const data = await gatewayCreatePayout(amount, destination);
+        const data = await gatewayCreatePayout(amount, account_name, account_number, account_code);
         if (typeof data.balance === "number") state.balance = data.balance;
         if (typeof data.held === "number") state.held = data.held;
         renderWallet();
         logMsg("Payout created", data);
-        addLedger("PAYOUT", `₹${amount} → ${destination}`, data.status || "PROCESSING");
+        addLedger("PAYOUT", `₹${amount} → ${account_number} (${account_code})`, data.status || "PROCESSING");
       } catch (err) {
         logMsg("Payout error", { error: err.message });
-        addLedger("PAYOUT", `₹${amount} → ${destination}`, "FAILED");
+        addLedger("PAYOUT", `₹${amount} → ${account_number}`, "FAILED");
       } finally {
         $("payoutBtn").disabled = false;
       }
